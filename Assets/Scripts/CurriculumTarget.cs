@@ -1,5 +1,6 @@
 using UnityEngine;
 using System.Collections.Generic;
+using Unity.MLAgents;
 
 public class CurriculumTarget : MonoBehaviour
 {
@@ -7,8 +8,6 @@ public class CurriculumTarget : MonoBehaviour
 
     [Header("Faz Ayarlari")]
     public int currentPhase = 1;
-    public int phase1Duration = 300;
-    public int phase2Duration = 600;
 
     [Header("Faz 3: Strateji ve Denge")]
     [Range(0f, 1f)] public float aggressionLevel = 0.5f;     // 1: Saldirgan, 0: Kacan
@@ -142,7 +141,7 @@ public class CurriculumTarget : MonoBehaviour
     {
         MoveToBestNeighbor(pos =>
         {
-            if (!env.dangerMap[pos.x, pos.y]) return 1000; // Güvenliyse iyi
+            if (!env.dangerMap[pos.x, pos.y]) return 1000; // Guvenliyse iyi
             return -1000; // Tehlikeliyse kotu
         });
     }
@@ -266,15 +265,10 @@ public class CurriculumTarget : MonoBehaviour
 
     public void OnEpisodeEnd()
     {
+        currentPhase = (int)Academy.Instance.EnvironmentParameters.GetWithDefault("curriculum_phase", 1f);
         escapeStepsRemaining = 0;
         totalEpisodes++;
         currentPhaseEpisodes++;
-        if (curriculumEnabled) CheckPhaseTransition();
     }
 
-    void CheckPhaseTransition()
-    {
-        if (currentPhase == 1 && currentPhaseEpisodes >= phase1Duration) { currentPhase = 2; currentPhaseEpisodes = 0; }
-        else if (currentPhase == 2 && currentPhaseEpisodes >= phase2Duration) { currentPhase = 3; currentPhaseEpisodes = 0; }
-    }
 }

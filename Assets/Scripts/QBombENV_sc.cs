@@ -87,7 +87,7 @@ public class QBombENV_sc : MonoBehaviour
                 }
                 else
                 {
-                    // Baþlangýç (1,1) ve etrafýný, Hedef (son-2, son-2) ve etrafýný boþ býrak
+                    // Baslangic (1,1) ve etrafini, Hedef (son-2, son-2) ve etrafini bos birak
                     if ((x != 1 || y != 1) && (x != 1 || y != 2) && (x != 2 || y != 1) && (x != width - 2 || y != height - 2)
                         && (x != width - 2 || y != height - 3) && (x != width - 3 || y != height - 2))
                     {
@@ -172,7 +172,7 @@ public class QBombENV_sc : MonoBehaviour
         new Vector2Int(-1, 0),
         new Vector2Int(0, 1),
         new Vector2Int(0, -1)
-    };
+        };
 
         foreach (var d in dirs)
         {
@@ -192,34 +192,16 @@ public class QBombENV_sc : MonoBehaviour
 
     public (float reward, bool done) Step(int action)
     {
-        float reward = -0.02f;
+        float reward = -0.001f;
         int newX = gridX;
         int newY = gridY;
 
-        if (!isAlive)
-        {
-            if (deathType == DeathType.Suicide)
-            {
-                Debug.Log("--- SUICIDE (-300) ---");
-                return (-300f, true);
-            }
-            else
-            {
-                Debug.Log("--- KILLED BY TARGET (-100) ---");
-                return (-100f, true);
-            }
-        }
-        if (kill)
-        {
-            Debug.Log("--- TARGET ELIMINATED (+200) ---");
-            return (200f, true);
-        }
         // --- BEKLEME (5) ---
         if (action == 5) 
         {
-            if (!agentBombActive) reward -= 0.2f;
+            if (!agentBombActive) reward -= 0.02f;
             consecutiveWaitCount++;
-            if (consecutiveWaitCount > 3) reward -= 0.15f * (consecutiveWaitCount - 3);
+            if (consecutiveWaitCount > 3) reward -= 0.015f * (consecutiveWaitCount - 3);
         }
         else consecutiveWaitCount = 0;
 
@@ -248,15 +230,15 @@ public class QBombENV_sc : MonoBehaviour
                     {
                         // Hedef menzilde degil ve duvar kirilmadi
                         float dist = Mathf.Abs(targetX - gridX) + Mathf.Abs(targetY - gridY);
-                        if (dist < 3.0f) reward -= 0.1f; // Hedef yakinda, belki gelir stratejik
-                        else if (dist == 3.0f) reward -= 0.5f; // Hedef gelebilir ama daha dusuk ihtimal
-                        else reward -= 4.0f; // Hedef uzakta, etraf bos
+                        if (dist < 3.0f) reward -= 0.01f; // Hedef yakinda, belki gelir stratejik
+                        else if (dist == 3.0f) reward -= 0.02f; // Hedef gelebilir ama daha dusuk ihtimal
+                        else reward -= 0.05f; // Hedef uzakta, etraf bos
                     }
-                    else reward += (broken * 6f); // duvar kiriyorsa 
+                    else reward += (broken * 0.1f); // duvar kiriyorsa 
                 }
-                else reward += 20.0f; // Hedef menzildeyse 
+                else reward += 0.2f; // Hedef menzildeyse 
             }
-            else reward -= 5f; // Bomba varken
+            else reward -= 0.1f; // Bomba varken
         }
 
         // Targete yakinlasma uzaklasma
@@ -265,9 +247,9 @@ public class QBombENV_sc : MonoBehaviour
             float newDistanceToTarget = pathfinder.GetDistanceToTarget(gridX, gridY, targetX, targetY);
 
             if (newDistanceToTarget < oldDistanceToTarget && newDistanceToTarget != float.MaxValue)
-                reward += 0.1f;
+                reward += 0.01f;
             else
-                reward -= 0.15f;
+                reward -= 0.015f;
         }
 
         // Duvar kontrolu
@@ -279,7 +261,7 @@ public class QBombENV_sc : MonoBehaviour
 
             if (collision)
             {
-                reward -= 0.5f;
+                reward -= 0.05f;
                 newX = gridX; newY = gridY;
             }
             else
@@ -288,7 +270,7 @@ public class QBombENV_sc : MonoBehaviour
                 gridY = newY;
             }
         }
-        if (pathfinder.IsInDanger(gridX, gridY)) reward -= 0.05f;
+        if (pathfinder.IsInDanger(gridX, gridY)) reward -= 0.005f;
 
         if (agentObject != null)
             agentObject.transform.position = new Vector3(gridX * cellSize, gridY * cellSize, 0);
@@ -305,6 +287,26 @@ public class QBombENV_sc : MonoBehaviour
                 ct.OnTargetStep();
             }
         }
+        
+        if (!isAlive)
+        {
+            if (deathType == DeathType.Suicide)
+            {
+                Debug.Log("--- SUICIDE (-300) ---");
+                return (-2f, true);
+            }
+            else
+            {
+                Debug.Log("--- KILLED BY TARGET (-100) ---");
+                return (-1f, true);
+            }
+        }
+        else if (kill)
+        {
+            Debug.Log("--- TARGET ELIMINATED (+200) ---");
+            return (2f, true);
+        }
+        
         return (reward, terminated);
     }
 
@@ -313,7 +315,7 @@ public class QBombENV_sc : MonoBehaviour
         // Null bombalari temizle
         activeBombs.RemoveAll(b => b == null);
 
-        // Her bombayý güncelle
+        // Her bombayi guncelle
         foreach (GameObject bombObj in activeBombs)
         {
             if (bombObj != null)
@@ -360,7 +362,7 @@ public class QBombENV_sc : MonoBehaviour
 
     public void Reset()
     {
-        // Duvarlar ve Bombalarý temizle
+        // Duvarlar ve Bombalari temizle
         foreach (var obj in GameObject.FindGameObjectsWithTag("breakable")) Destroy(obj);
         foreach (var obj in GameObject.FindGameObjectsWithTag("wall")) Destroy(obj);
         foreach (var obj in GameObject.FindGameObjectsWithTag("bomb")) Destroy(obj);
@@ -372,7 +374,7 @@ public class QBombENV_sc : MonoBehaviour
         agentBombActive = false;
         targetBombActive = false;
 
-        // Ajan ve Target pozisyonlarýný sifirla
+        // Ajan ve Target pozisyonlarini sifirla
         ResetAgentAndTarget();
 
         if (targetObject != null)
