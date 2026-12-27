@@ -192,16 +192,15 @@ public class QBombENV_sc : MonoBehaviour
 
     public (float reward, bool done) Step(int action)
     {
-        float reward = -0.001f;
+        float reward = -0.0001f;
         int newX = gridX;
         int newY = gridY;
 
         // --- BEKLEME (5) ---
         if (action == 5) 
         {
-            if (!agentBombActive) reward -= 0.02f;
             consecutiveWaitCount++;
-            if (consecutiveWaitCount > 3) reward -= 0.015f * (consecutiveWaitCount - 3);
+            if (consecutiveWaitCount > 2) reward -= 0.001f * (consecutiveWaitCount - 2);
         }
         else consecutiveWaitCount = 0;
 
@@ -230,15 +229,15 @@ public class QBombENV_sc : MonoBehaviour
                     {
                         // Hedef menzilde degil ve duvar kirilmadi
                         float dist = Mathf.Abs(targetX - gridX) + Mathf.Abs(targetY - gridY);
-                        if (dist < 3.0f) reward -= 0.01f; // Hedef yakinda, belki gelir stratejik
-                        else if (dist == 3.0f) reward -= 0.02f; // Hedef gelebilir ama daha dusuk ihtimal
-                        else reward -= 0.05f; // Hedef uzakta, etraf bos
+                        if (dist < 3.0f) reward -= 0.0002f; // Hedef yakinda, belki gelir stratejik
+                        else if (dist == 3.0f) reward -= 0.0005f; // Hedef gelebilir ama daha dusuk ihtimal
+                        else reward -= 0.001f; // Hedef uzakta, etraf bos
                     }
-                    else reward += (broken * 0.1f); // duvar kiriyorsa 
+                    else reward += (broken * 0.0005f); // duvar kiriyorsa 
                 }
-                else reward += 0.2f; // Hedef menzildeyse 
+                else reward += 0.002f; // Hedef menzildeyse 
             }
-            else reward -= 0.1f; // Bomba varken
+            else reward -= 0.001f; // Bomba varken
         }
 
         // Targete yakinlasma uzaklasma
@@ -247,9 +246,15 @@ public class QBombENV_sc : MonoBehaviour
             float newDistanceToTarget = pathfinder.GetDistanceToTarget(gridX, gridY, targetX, targetY);
 
             if (newDistanceToTarget < oldDistanceToTarget && newDistanceToTarget != float.MaxValue)
-                reward += 0.01f;
+                reward += 0.001f;
             else
-                reward -= 0.015f;
+            {
+                bool isEscaping = pathfinder.IsInDanger(gridX, gridY) || agentBombActive;
+                if (!isEscaping)
+                {
+                    reward -= 0.001f;
+                }
+            }
         }
 
         // Duvar kontrolu
@@ -261,7 +266,7 @@ public class QBombENV_sc : MonoBehaviour
 
             if (collision)
             {
-                reward -= 0.05f;
+                reward -= 0.0005f;
                 newX = gridX; newY = gridY;
             }
             else
@@ -270,7 +275,7 @@ public class QBombENV_sc : MonoBehaviour
                 gridY = newY;
             }
         }
-        if (pathfinder.IsInDanger(gridX, gridY)) reward -= 0.005f;
+        // if (pathfinder.IsInDanger(gridX, gridY)) reward -= 0.005f;
 
         if (agentObject != null)
             agentObject.transform.position = new Vector3(gridX * cellSize, gridY * cellSize, 0);
@@ -293,7 +298,7 @@ public class QBombENV_sc : MonoBehaviour
             if (deathType == DeathType.Suicide)
             {
                 Debug.Log("--- SUICIDE (-300) ---");
-                return (-2f, true);
+                return (-1f, true);
             }
             else
             {
@@ -304,7 +309,7 @@ public class QBombENV_sc : MonoBehaviour
         else if (kill)
         {
             Debug.Log("--- TARGET ELIMINATED (+200) ---");
-            return (2f, true);
+            return (1f, true);
         }
         
         return (reward, terminated);
