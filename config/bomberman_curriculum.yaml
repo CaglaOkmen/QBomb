@@ -23,7 +23,7 @@ behaviors:
         strength: 1.0
 
     keep_checkpoints: 5
-    max_steps: 1000000
+    max_steps: 350000
     time_horizon: 128
     summary_freq: 2000
   
@@ -35,16 +35,16 @@ environment_parameters:
           measure: reward
           behavior: BomberAgent
           signal_smoothing: true
-          min_lesson_length: 100
-          threshold: 0.8
+          min_lesson_length: 400
+          threshold: 0.75
         value: 1
       - name: Phase2
         completion_criteria:
           measure: reward
           behavior: BomberAgent
           signal_smoothing: true
-          min_lesson_length: 100
-          threshold: 0.5
+          min_lesson_length: 1000
+          threshold: 0.90
         value: 2
       - name: Phase3
         value: 3

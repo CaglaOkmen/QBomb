@@ -2,6 +2,9 @@ using UnityEngine;
 using Unity.MLAgents;
 using Unity.MLAgents.Sensors;
 using Unity.MLAgents.Actuators;
+#if !UNITY_WEBGL || UNITY_EDITOR
+using System.IO;
+#endif
 
 public class BomberAgent : Agent
 {
@@ -14,6 +17,16 @@ public class BomberAgent : Agent
     // --- DETAYLI ANALİZ SAYAÇLARI ---
     private float totalRewardAccum = 0;
     private int stepCount = 0;
+    private int episodeCount = 0;
+    private int safetyTriggerCount = 0;
+    private int currentPhase = 1;
+    private string csvFilePath;
+
+    public int EpisodeCount => episodeCount;
+    public int StepCount => stepCount;
+    public int CurrentPhase => currentPhase;
+    public float TotalRewardAccum => totalRewardAccum;
+    public int SafetyTriggerCount => safetyTriggerCount;
 
     // 13 Hucre paterni...
     private readonly Vector2Int[] observationPattern = new Vector2Int[]
@@ -29,12 +42,22 @@ public class BomberAgent : Agent
         MaxStep = 400;
         env = FindObjectOfType<QBombENV_sc>();
         if (pathfinder == null) pathfinder = gameObject.AddComponent<Pathfinder>();
+
+#if !UNITY_WEBGL || UNITY_EDITOR
+        string folderPath = Path.Combine(Application.dataPath, "..", "Logs");
+        if (!Directory.Exists(folderPath)) Directory.CreateDirectory(folderPath);
+        csvFilePath = Path.Combine(folderPath, "mlagents_episodes.csv");
+        if (!File.Exists(csvFilePath))
+            File.WriteAllText(csvFilePath, "Episode;Phase;Outcome;Steps;TotalReward;SafetyTriggers\n");
+#endif
     }
 
     public override void OnEpisodeBegin()
     {
         totalRewardAccum = 0;
         stepCount = 0;
+        safetyTriggerCount = 0;
+        currentPhase = (int)Academy.Instance.EnvironmentParameters.GetWithDefault("curriculum_phase", 1f);
         env.Reset();
     }
 
@@ -98,6 +121,7 @@ public class BomberAgent : Agent
             {
                 action = safeMove;
                 safetyTriggered = true;
+                safetyTriggerCount++;
             }
         }
 
@@ -105,11 +129,22 @@ public class BomberAgent : Agent
         AddReward(reward);
         totalRewardAccum += reward;
 
-        // Bölüm bittiğinde detaylı rapor yazdır
+        // Bölüm bittiğinde detaylı rapor yazdır ve CSV'ye kaydet
         if (done || stepCount >= MaxStep)
         {
+            episodeCount++;
+            int phase = (int)Academy.Instance.EnvironmentParameters.GetWithDefault("curriculum_phase", 1f);
+            string outcome = done ? (env.kill ? "WIN" : "DEATH") : "TIMEOUT";
             string bitisNedeni = done ? (env.kill ? "<color=green>KAZANDI</color>" : "<color=red>ÖLDÜ</color>") : "<color=yellow>TIMEOUT</color>";
-            Debug.Log($"[EPISODE SONU] Neden: {bitisNedeni} | Adım: {stepCount} | Toplam Ödül: {totalRewardAccum:F2} | Güvenlik Müdahalesi: {safetyTriggered}");
+            Debug.Log($"[EPISODE SONU] Ep: {episodeCount} | Ph: {phase} | Neden: {bitisNedeni} | Adım: {stepCount} | Toplam Ödül: {totalRewardAccum:F2} | Güvenlik Sayısı: {safetyTriggerCount} | Son Adım Güvenlik: {safetyTriggered}");
+
+#if !UNITY_WEBGL || UNITY_EDITOR
+            if (!string.IsNullOrEmpty(csvFilePath))
+            {
+                string line = $"{episodeCount};{phase};{outcome};{stepCount};{totalRewardAccum:F4};{safetyTriggerCount}\n";
+                File.AppendAllText(csvFilePath, line);
+            }
+#endif
             EndEpisode();
         }
     }
