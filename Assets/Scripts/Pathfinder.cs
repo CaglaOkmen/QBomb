@@ -42,28 +42,32 @@ public class Pathfinder : MonoBehaviour
 
     void Start()
     {
-        env = FindObjectOfType<QBombENV_sc>();
-        if (env != null)
-        {
-            riskMap = new float[env.width, env.height];
-        }
+        EnsureInitialized();
     }
 
-    void Update()
+    private bool EnsureInitialized()
     {
-        if (env != null)
-        {
-            UpdateRiskMap();
-        }
+        if (env == null)
+            env = FindObjectOfType<QBombENV_sc>();
+
+        if (env == null)
+            return false;
+
+        if (riskMap == null || riskMap.GetLength(0) != env.width || riskMap.GetLength(1) != env.height)
+            riskMap = new float[env.width, env.height];
+
+        return true;
     }
 
     public float GetDistanceToTarget(int currentX, int currentY, int targetX, int targetY)
     {
-        // Duvarsýz yol varsa
+        if (!EnsureInitialized()) return float.MaxValue;
+
+        // Duvarsiz yol varsa
         currentPathType = PathType.Clear;
         List<Vector2Int> path = FindPath(new Vector2Int(currentX, currentY), new Vector2Int(targetX, targetY), false);
 
-        // Duvarsýz yol yoksa, kirilabilir duvarlý yol dene
+        // Duvarsiz yol yoksa, kirilabilir duvarli yol dene
         if (path == null)
         {
             currentPathType = PathType.Breakable;
@@ -80,6 +84,8 @@ public class Pathfinder : MonoBehaviour
 
     public int GetSafeMove(int currentX, int currentY)
     {
+        if (!EnsureInitialized()) return -1;
+
         UpdateRiskMap();
 
         Vector2Int currentPos = new Vector2Int(currentX, currentY);
@@ -89,12 +95,11 @@ public class Pathfinder : MonoBehaviour
 
         if (targetPos == currentPos)
         {
-            return -1;
+            return GetSafestNeighborMove(currentX, currentY);
         }
 
         List<Vector2Int> path = FindPath(currentPos, targetPos, false);
         escapePath = path;
-        // lastCalculatedPath = path; 
 
         if (path != null && path.Count > 0)
         {
@@ -106,24 +111,32 @@ public class Pathfinder : MonoBehaviour
             if (nextStep.y < currentY) return 1;
         }
 
-        return GetRandomMove(currentX, currentY);
+        return GetSafestNeighborMove(currentX, currentY);
     }
 
     private void UpdateRiskMap()
     {
-        if (env == null || riskMap == null) return;
+        if (!EnsureInitialized()) return;
 
         for (int x = 0; x < env.width; x++)
             for (int y = 0; y < env.height; y++)
                 riskMap[x, y] = 0;
 
-        // Bomba tehlikesi
+        // Bomba tehlikesi (kalan sureye gore agirliklandirilmis)
         for (int x = 0; x < env.width; x++)
+        {
             for (int y = 0; y < env.height; y++)
-                if (env.dangerMap[x, y]) riskMap[x, y] += dangerWeight;
+            {
+                if (env.dangerMap[x, y])
+                {
+                    float urgency = env.GetMaxBombUrgency(x, y);
+                    riskMap[x, y] += dangerWeight * Mathf.Max(0.35f, urgency);
+                }
+            }
+        }
 
         // Rakibe yakinlik
-        if (env.targetX >= 0 && env.targetY >= 0)
+        if (env.targetX >= 0 && env.targetY >= 0 && safetyRadius > 0)
         {
             for (int x = 0; x < env.width; x++)
             {
@@ -139,12 +152,12 @@ public class Pathfinder : MonoBehaviour
             }
         }
 
-        // Kör koridor
+        // Kor koridor
         for (int x = 0; x < env.width; x++)
         {
             for (int y = 0; y < env.height; y++)
             {
-                if (IsWalkable(x, y, false)) 
+                if (IsWalkable(x, y, false))
                 {
                     int escapeRoutes = CountEscapeRoutes(x, y);
                     if (escapeRoutes <= 1) riskMap[x, y] += deadEndWeight * (2 - escapeRoutes);
@@ -170,7 +183,7 @@ public class Pathfinder : MonoBehaviour
     private List<Vector2Int> FindPath(Vector2Int startPos, Vector2Int targetPos, bool allowBreakables)
     {
         List<Node> openList = new List<Node>();
-        HashSet<string> closedList = new HashSet<string>();
+        HashSet<Vector2Int> closedList = new HashSet<Vector2Int>();
 
         Node startNode = new Node(startPos.x, startPos.y);
         Node targetNode = new Node(targetPos.x, targetPos.y);
@@ -187,11 +200,11 @@ public class Pathfinder : MonoBehaviour
             }
 
             openList.Remove(currentNode);
-            closedList.Add($"{currentNode.x},{currentNode.y}");
+            closedList.Add(new Vector2Int(currentNode.x, currentNode.y));
 
             foreach (Vector2Int neighborPos in GetNeighbors(currentNode.x, currentNode.y))
             {
-                if (closedList.Contains($"{neighborPos.x},{neighborPos.y}") ||
+                if (closedList.Contains(neighborPos) ||
                     !IsWalkable(neighborPos.x, neighborPos.y, allowBreakables))
                     continue;
 
@@ -248,38 +261,55 @@ public class Pathfinder : MonoBehaviour
     {
         if (IsSafe(currentPos.x, currentPos.y)) return currentPos;
 
+        // Sadece yurunebilir ve gercekten ulasilabilir guvenli hucreleri BFS ile ara
+        Queue<Vector2Int> queue = new Queue<Vector2Int>();
+        HashSet<Vector2Int> visited = new HashSet<Vector2Int>();
+        queue.Enqueue(currentPos);
+        visited.Add(currentPos);
+
         float minRisk = float.MaxValue;
         Vector2Int bestCell = currentPos;
+        bool foundSafeAtCurrentDepth = false;
 
-        for (int distance = 1; distance < Mathf.Max(env.width, env.height); distance++)
+        while (queue.Count > 0)
         {
-            for (int dx = -distance; dx <= distance; dx++)
+            int levelSize = queue.Count;
+            for (int i = 0; i < levelSize; i++)
             {
-                for (int dy = -distance; dy <= distance; dy++)
-                {
-                    if (Mathf.Abs(dx) + Mathf.Abs(dy) != distance) continue;
-                    int x = currentPos.x + dx;
-                    int y = currentPos.y + dy;
+                Vector2Int pos = queue.Dequeue();
 
-                    if (IsInBounds(x, y) && IsWalkable(x, y, false))
+                foreach (Vector2Int next in GetNeighbors(pos.x, pos.y))
+                {
+                    if (visited.Contains(next) || !IsWalkable(next.x, next.y, false))
+                        continue;
+
+                    visited.Add(next);
+
+                    if (!env.dangerMap[next.x, next.y])
                     {
-                        float risk = riskMap[x, y];
-                        if (!env.dangerMap[x, y] && risk < minRisk)
+                        float risk = riskMap[next.x, next.y];
+                        if (!foundSafeAtCurrentDepth || risk < minRisk)
                         {
                             minRisk = risk;
-                            bestCell = new Vector2Int(x, y);
+                            bestCell = next;
+                            foundSafeAtCurrentDepth = true;
                         }
                     }
+
+                    queue.Enqueue(next);
                 }
             }
-            if (bestCell != currentPos) return bestCell;
+
+            if (foundSafeAtCurrentDepth)
+                return bestCell;
         }
+
         return currentPos;
     }
 
     public bool IsInDanger(int x, int y)
     {
-        if (!IsInBounds(x, y)) return false;
+        if (!EnsureInitialized() || !IsInBounds(x, y)) return false;
         return env.dangerMap[x, y];
     }
 
@@ -298,23 +328,54 @@ public class Pathfinder : MonoBehaviour
         return x >= 0 && x < env.width && y >= 0 && y < env.height;
     }
 
-    private int GetRandomMove(int currentX, int currentY)
+    private int GetSafestNeighborMove(int currentX, int currentY)
     {
-        List<int> possibleMoves = new List<int>();
-        if (IsWalkable(currentX, currentY + 1, false)) possibleMoves.Add(0);
-        if (IsWalkable(currentX, currentY - 1, false)) possibleMoves.Add(1);
-        if (IsWalkable(currentX + 1, currentY, false)) possibleMoves.Add(2);
-        if (IsWalkable(currentX - 1, currentY, false)) possibleMoves.Add(3);
+        // Once tehlikesiz, yoksa en dusuk riskli yurunebilir komsuyu sec
+        int[] dirs = { 0, 1, 2, 3 };
+        int[] dx = { 0, 0, 1, -1 };
+        int[] dy = { 1, -1, 0, 0 };
 
-        if (possibleMoves.Count > 0)
-            return possibleMoves[Random.Range(0, possibleMoves.Count)];
-        return -1;
+        int bestMove = -1;
+        bool bestIsSafe = false;
+        float bestRisk = float.MaxValue;
+
+        for (int i = 0; i < dirs.Length; i++)
+        {
+            int nx = currentX + dx[i];
+            int ny = currentY + dy[i];
+            if (!IsWalkable(nx, ny, false)) continue;
+
+            bool isSafe = !env.dangerMap[nx, ny];
+            float risk = riskMap[nx, ny];
+
+            if ((isSafe && !bestIsSafe) || (isSafe == bestIsSafe && risk < bestRisk))
+            {
+                bestIsSafe = isSafe;
+                bestRisk = risk;
+                bestMove = dirs[i];
+            }
+        }
+
+        return bestMove;
     }
 
+    public void ClearRiskMap()
+    {
+        if (riskMap != null)
+        {
+            for (int x = 0; x < riskMap.GetLength(0); x++)
+                for (int y = 0; y < riskMap.GetLength(1); y++)
+                    riskMap[x, y] = 0f;
+        }
+        currentTargetCell = null;
+        escapePath = null;
+    }
 
     private void OnDrawGizmos()
     {
         if (!showGizmos || env == null) return;
+
+        UpdateRiskMap();
 
         // Risk haritasi
         if (riskMap != null)
@@ -351,7 +412,6 @@ public class Pathfinder : MonoBehaviour
         // Targete yol
         if (lastCalculatedPath != null && lastCalculatedPath.Count > 0)
         {
-            // Yol türüne göre renk
             if (currentPathType == PathType.Clear)
                 Gizmos.color = Color.green;
             else if (currentPathType == PathType.Breakable)
@@ -383,7 +443,7 @@ public class Pathfinder : MonoBehaviour
             }
         }
 
-        // Kacýs yolu
+        // Kacis yolu
         if (escapePath != null && escapePath.Count > 0)
         {
             Gizmos.color = Color.yellow;
@@ -422,6 +482,4 @@ public class Pathfinder : MonoBehaviour
             Gizmos.DrawSphere(transform.position, env.cellSize * 0.5f);
         }
     }
-
-
 }

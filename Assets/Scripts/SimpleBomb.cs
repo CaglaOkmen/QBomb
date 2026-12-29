@@ -12,6 +12,15 @@ public class SimpleBomb : MonoBehaviour
     int bombGridX;
     int bombGridY;
 
+    public int GridX => bombGridX;
+    public int GridY => bombGridY;
+
+    public bool AffectsCell(int x, int y)
+    {
+        if (x == bombGridX && y == bombGridY) return true;
+        return Mathf.Abs(x - bombGridX) + Mathf.Abs(y - bombGridY) == 1;
+    }
+
     public enum BombOwner { Agent, Target }
     public BombOwner owner;
 

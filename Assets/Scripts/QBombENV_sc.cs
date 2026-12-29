@@ -22,10 +22,10 @@ public class QBombENV_sc : MonoBehaviour
     public bool targetBombActive;
 
     public bool[,] dangerMap;
+    private int[,] dangerCountMap;
     
     public int targetX, targetY;
     public bool kill;
-    private bool terminated;
 
     public int[,] map; // 0:zemin, 1:breakable, 2:unbreakable
 
@@ -47,13 +47,6 @@ public class QBombENV_sc : MonoBehaviour
         set { agentBombActive = value; }
     }
 
-    private string deathReason = "";
-
-    public void LogDeath(string reason)
-    {
-        deathReason = reason;
-    }
-
     private void Start()
     {
         if (agentObject != null)
@@ -69,6 +62,7 @@ public class QBombENV_sc : MonoBehaviour
     {
         map = new int[width, height];
         dangerMap = new bool[width, height];
+        dangerCountMap = new int[width, height];
 
         totalBreakableWalls = 0;
         wallsBroken = 0;
@@ -180,9 +174,36 @@ public class QBombENV_sc : MonoBehaviour
             int ny = y + d.y;
             if (nx >= 0 && nx < width && ny >= 0 && ny < height)
             {
-                dangerMap[nx, ny] = active;
+                if (dangerCountMap == null)
+                    dangerCountMap = new int[width, height];
+
+                if (active)
+                    dangerCountMap[nx, ny]++;
+                else if (dangerCountMap[nx, ny] > 0)
+                    dangerCountMap[nx, ny]--;
+
+                dangerMap[nx, ny] = dangerCountMap[nx, ny] > 0;
             }
         }
+    }
+
+    public float GetMaxBombUrgency(int x, int y)
+    {
+        float maxUrgency = 0f;
+        for (int i = activeBombs.Count - 1; i >= 0; i--)
+        {
+            GameObject bombObj = activeBombs[i];
+            if (bombObj == null) continue;
+
+            SimpleBomb sb = bombObj.GetComponent<SimpleBomb>();
+            if (sb != null && sb.AffectsCell(x, y))
+            {
+                float urgency = (float)(sb.currentStep + 1) / Mathf.Max(1, sb.explosionSteps);
+                if (urgency > maxUrgency)
+                    maxUrgency = Mathf.Clamp01(urgency);
+            }
+        }
+        return maxUrgency;
     }
 
     public void WallDestroyed()
@@ -200,7 +221,7 @@ public class QBombENV_sc : MonoBehaviour
         if (action == 5) 
         {
             consecutiveWaitCount++;
-            if (consecutiveWaitCount > 2) reward -= 0.001f * (consecutiveWaitCount - 2);
+            if (consecutiveWaitCount > 2) reward -= 0.001f;
         }
         else consecutiveWaitCount = 0;
 
@@ -312,7 +333,7 @@ public class QBombENV_sc : MonoBehaviour
             return (1f, true);
         }
         
-        return (reward, terminated);
+        return (reward, false);
     }
 
     void UpdateAllBombs()
@@ -375,9 +396,11 @@ public class QBombENV_sc : MonoBehaviour
         CreateGrid(); // Haritayi yeniden olustur
         activeBombs.Clear(); // Temizle
 
-        terminated = false;
         agentBombActive = false;
         targetBombActive = false;
+
+        if (pathfinder != null)
+            pathfinder.ClearRiskMap();
 
         // Ajan ve Target pozisyonlarini sifirla
         ResetAgentAndTarget();
